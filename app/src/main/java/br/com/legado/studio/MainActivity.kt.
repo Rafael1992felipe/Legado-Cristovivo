@@ -25,6 +25,8 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.*
 import androidx.core.content.ContextCompat
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -71,26 +73,51 @@ class MainActivity : AppCompatActivity() {
         uri?.let { loadBackgroundFromUri(it) }
     }
 
+    private fun showCrashOnScreen(error: Throwable) {
+        val sw = StringWriter()
+        error.printStackTrace(PrintWriter(sw))
+        val msg = sw.toString()
+        runOnUiThread {
+            val tv = TextView(this).apply {
+                text = msg
+                textSize = 11f
+                setPadding(24, 24, 24, 24)
+                setTextIsSelectable(true)
+            }
+            val scroll = ScrollView(this).apply { addView(tv) }
+            setContentView(scroll)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        glSurfaceView = findViewById(R.id.glSurfaceView)
-        prompterScroll = findViewById(R.id.prompterScroll)
-        prompterText = findViewById(R.id.prompterText)
-        btnRecord = findViewById(R.id.btnRecord)
-        btnToggleKey = findViewById(R.id.btnToggleKey)
-        btnPlayPrompter = findViewById(R.id.btnPlayPrompter)
-
-        glSurfaceView.setEGLContextClientVersion(2)
-        renderer = ChromaRenderer { st ->
-            previewSurfaceTexture = st
-            runOnUiThread { checkPermissionsAndStart() }
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            showCrashOnScreen(e)
         }
-        glSurfaceView.setRenderer(renderer)
-        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
 
-        setupControls()
+        try {
+            setContentView(R.layout.activity_main)
+
+            glSurfaceView = findViewById(R.id.glSurfaceView)
+            prompterScroll = findViewById(R.id.prompterScroll)
+            prompterText = findViewById(R.id.prompterText)
+            btnRecord = findViewById(R.id.btnRecord)
+            btnToggleKey = findViewById(R.id.btnToggleKey)
+            btnPlayPrompter = findViewById(R.id.btnPlayPrompter)
+
+            glSurfaceView.setEGLContextClientVersion(2)
+            renderer = ChromaRenderer { st ->
+                previewSurfaceTexture = st
+                runOnUiThread { checkPermissionsAndStart() }
+            }
+            glSurfaceView.setRenderer(renderer)
+            glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+
+            setupControls()
+        } catch (e: Throwable) {
+            showCrashOnScreen(e)
+        }
     }
 
     private fun setupControls() {
@@ -174,48 +201,46 @@ class MainActivity : AppCompatActivity() {
         val st = previewSurfaceTexture ?: return
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            cameraProvider = providerFuture.get()
+            try {
+                cameraProvider = providerFuture.get()
 
-            // Força resolução Full HD (1080p) no preview do S25 Ultra
-            val resSelector = ResolutionSelector.Builder()
-                .setResolutionStrategy(
-                    ResolutionStrategy(
-                        Size(1080, 1920),
-                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                val resSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1080, 1920),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
                     )
-                )
-                .build()
+                    .build()
 
-            val preview = Preview.Builder()
-                .setResolutionSelector(resSelector)
-                .build()
-                .also { p ->
-                    p.setSurfaceProvider { request ->
-                        st.setDefaultBufferSize(request.resolution.width, request.resolution.height)
-                        val surface = Surface(st)
-                        request.provideSurface(surface, ContextCompat.getMainExecutor(this)) {
-                            surface.release()
+                val preview = Preview.Builder()
+                    .setResolutionSelector(resSelector)
+                    .build()
+                    .also { p ->
+                        p.setSurfaceProvider { request ->
+                            st.setDefaultBufferSize(request.resolution.width, request.resolution.height)
+                            val surface = Surface(st)
+                            request.provideSurface(surface, ContextCompat.getMainExecutor(this)) {
+                                surface.release()
+                            }
                         }
                     }
-                }
 
-            // Gravação em Full HD (1080p) com fallback seguro para HD
-            val recorder = Recorder.Builder()
-                .setQualitySelector(
-                    QualitySelector.fromOrderedList(
-                        listOf(Quality.FHD, Quality.HD),
-                        FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(
+                        QualitySelector.fromOrderedList(
+                            listOf(Quality.FHD, Quality.HD),
+                            FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)
+                        )
                     )
-                )
-                .build()
-            videoCapture = VideoCapture.withOutput(recorder)
+                    .build()
+                videoCapture = VideoCapture.withOutput(recorder)
 
-            val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            try {
+                val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 cameraProvider?.unbindAll()
                 cameraProvider?.bindToLifecycle(this, selector, preview, videoCapture)
-            } catch (e: Exception) {
-                Toast.makeText(this, "Erro ao iniciar câmera: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                showCrashOnScreen(e)
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -248,9 +273,7 @@ class MainActivity : AppCompatActivity() {
 
         activeRecording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
             when (event) {
-                is VideoRecordEvent.Start -> {
-                    btnRecord.text = "■ PARAR"
-                }
+                is VideoRecordEvent.Start -> btnRecord.text = "■ PARAR"
                 is VideoRecordEvent.Finalize -> {
                     btnRecord.text = "● GRAVAR VÍDEO"
                     activeRecording = null
@@ -280,12 +303,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        glSurfaceView.onResume()
+        if (::glSurfaceView.isInitialized) glSurfaceView.onResume()
     }
 
     override fun onPause() {
         super.onPause()
         isPrompterPlaying = false
-        glSurfaceView.onPause()
+        if (::glSurfaceView.isInitialized) glSurfaceView.onPause()
     }
 }
