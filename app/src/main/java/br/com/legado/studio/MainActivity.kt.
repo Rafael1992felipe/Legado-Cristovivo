@@ -1,116 +1,51 @@
 package br.com.legado.studio
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.opengl.GLSurfaceView
+import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import java.io.PrintWriter
-import java.io.StringWriter
 
-class MainActivity : AppCompatActivity() {
-
-    private lateinit var logText: TextView
-
-    private val permLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        val ok = perms.values.all { it }
-        appendLog(if (ok) "Permissões concedidas!" else "Permissão negada: $perms")
-        if (ok) testOpenGL()
-    }
+class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        Thread.setDefaultUncaughtExceptionHandler { _, e ->
-            showError(e)
-        }
-
-        val container = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 80, 32, 32)
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0A0C10"))
+            setPadding(48, 48, 48, 48)
         }
 
         val title = TextView(this).apply {
-            text = "Legado Studio — Diagnóstico"
-            textSize = 20f
+            text = "LEGADO STUDIO"
+            textSize = 26f
+            setTextColor(Color.parseColor("#D4AF37"))
+            gravity = Gravity.CENTER
         }
 
-        val btnTestLayout = Button(this).apply {
-            text = "1. Testar Layout (activity_main.xml)"
-            setOnClickListener { testLayout() }
+        val status = TextView(this).apply {
+            text = "Base nativa funcionando no S25 Ultra!"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 48)
         }
 
-        val btnTestGL = Button(this).apply {
-            text = "2. Testar Câmera + OpenGL"
-            setOnClickListener { checkPermsAndTestGL() }
+        val btn = Button(this).apply {
+            text = "TESTE OK"
+            setOnClickListener {
+                status.text = "Toque detectado! Pronto para ligar a câmera."
+            }
         }
 
-        logText = TextView(this).apply {
-            text = "App abriu normalmente!\nToque no botão 1 e depois no botão 2."
-            textSize = 13f
-            setTextIsSelectable(true)
-            setPadding(0, 24, 0, 0)
-        }
+        root.addView(title)
+        root.addView(status)
+        root.addView(btn)
 
-        val scroll = ScrollView(this).apply {
-            addView(logText)
-        }
-
-        container.addView(title)
-        container.addView(btnTestLayout)
-        container.addView(btnTestGL)
-        container.addView(scroll)
-
-        setContentView(container)
-    }
-
-    private fun testLayout() {
-        try {
-            layoutInflater.inflate(R.layout.activity_main, null)
-            appendLog("Layout activity_main.xml: OK!")
-        } catch (e: Throwable) {
-            showError(e)
-        }
-    }
-
-    private fun checkPermsAndTestGL() {
-        val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-        val missing = needed.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) testOpenGL() else permLauncher.launch(missing.toTypedArray())
-    }
-
-    private fun testOpenGL() {
-        try {
-            val gl = GLSurfaceView(this)
-            gl.setEGLContextClientVersion(2)
-            gl.setRenderer(ChromaRenderer {
-                runOnUiThread { appendLog("OpenGL / ChromaRenderer: OK!") }
-            })
-            appendLog("Criou GLSurfaceView sem erro.")
-        } catch (e: Throwable) {
-            showError(e)
-        }
-    }
-
-    private fun appendLog(msg: String) {
-        logText.text = "${logText.text}\n\n$msg"
-    }
-
-    private fun showError(e: Throwable) {
-        val sw = StringWriter()
-        e.printStackTrace(PrintWriter(sw))
-        runOnUiThread {
-            logText.text = "ERRO ENCONTRADO:\n\n$sw"
-        }
+        setContentView(root)
     }
 }
